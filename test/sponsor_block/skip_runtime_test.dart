@@ -233,4 +233,55 @@ void main() {
     expect(runtime.toggleSkip('S1'), isTrue);
     expect(port.seeks, [20000]);
   });
+
+  test('每轮求值只读取一次配置，不随片段数放大', () {
+    var calls = 0;
+    final port = FakePort()..positionMs = 0;
+    const config = SbSettings(enabled: true);
+    final runtime = SkipRuntime(
+      port: port,
+      settings: () {
+        calls++;
+        return config;
+      },
+    );
+    runtime
+      ..attach()
+      ..load(
+        List<LocalSegment>.generate(
+          20,
+          (i) => segment(id: 'S$i', start: 100.0 + i * 10, end: 105.0 + i * 10),
+        ),
+      );
+
+    calls = 0;
+    for (var tick = 0; tick < 10; tick++) {
+      runtime.action(const RuleEvent.time());
+    }
+
+    // 旧实现为 (20 片段 + 2) × 10 轮 ≈ 220 次配置读取；现应为每轮 ≤ 1 次。
+    expect(calls, lessThanOrEqualTo(12));
+  });
+
+  test('无片段时时间推进完全不读取配置（空闲早退）', () {
+    var calls = 0;
+    final port = FakePort();
+    final runtime = SkipRuntime(
+      port: port,
+      settings: () {
+        calls++;
+        return const SbSettings(enabled: true);
+      },
+    );
+    runtime
+      ..attach()
+      ..load(const []);
+    calls = 0;
+
+    for (var tick = 0; tick < 5; tick++) {
+      runtime.action(const RuleEvent.time());
+    }
+
+    expect(calls, 0);
+  });
 }

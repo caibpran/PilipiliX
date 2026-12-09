@@ -8,7 +8,7 @@
 ![platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows%20%7C%20Linux-lightgrey)
 ![flutter](https://img.shields.io/badge/Flutter-3.47.9-02569B)
 
-- App name: **PilipiliX** ｜ Version: **1.0.0** ｜ Package: `com.pilipilix`
+- App name: **PilipiliX** ｜ Version: **1.0.1** ｜ Package: `com.pilipilix`
 - Scope: a personal, self-buildable third-party client fork. **No bundled segment data, no upload of viewing activity.**
 
 ---
@@ -57,7 +57,7 @@
 
 ### Install the APK
 
-Download `PilipiliX-1.0.0.apk` from Releases (Android 8.0+, arm64).
+Download `PilipiliX-1.0.1.apk` from Releases (Android 8.0+, arm64).
 
 ### Build from source
 
@@ -127,7 +127,7 @@ docs/                      # Design and engineering documents (Chinese)
 1. **On-device matrix incomplete**: 6 of the 12 acceptance scenarios (rewind, undo, pause/buffer, speed-up and manual rate change, mute, PGC/offline) are not yet verified individually due to automation timing issues. See `tool/acceptance/`.
 2. **Desktop untested**: the code stays cross-platform compilable, but Windows/Linux builds require restoring the symlink privilege of Developer Mode.
 3. **iOS unsupported**: out of scope.
-4. **`versionCode` is 1**: every future release must increment it, otherwise it cannot upgrade in place.
+4. **`versionCode` is 2**: every future release must increment it, otherwise it cannot upgrade in place.
 5. **No data migration across package names**: migrating from upstream PiliPlus requires re-importing segments.
 
 ---

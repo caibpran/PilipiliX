@@ -58,6 +58,14 @@ class SkipRuntime {
   RuleState _state = emptyRuleState();
 
   List<LocalSegment> _local = const [];
+
+  /// 规则片段缓存：仅当配置指纹变化时重建，避免每次求值都重新映射与解析策略。
+  List<RuleSegment> _ruleSegments = const <RuleSegment>[];
+  int _ruleStamp = 0;
+
+  /// 是否含音乐区片段，载入时算一次。
+  bool _hasMusic = false;
+
   RulePlan? _plan;
 
   SpeedOwnership? _speed;
@@ -105,6 +113,9 @@ class SkipRuntime {
         .where((segment) => isKnownCategory(segment.category))
         .toList()
       ..sort((a, b) => a.start.compareTo(b.start));
+    _hasMusic = _local.any((segment) => segment.category == 'music_offtopic');
+    _ruleSegments = const <RuleSegment>[];
+    _ruleStamp = 0;
     _state.visits.clear();
     _state.reviews.clear();
     _state.timeMs = null;
@@ -248,11 +259,24 @@ class SkipRuntime {
       _pollVolumeOwnership();
       final effectiveEvent = _ownershipEvent ?? event;
       _ownershipEvent = null;
-      final input = _snapshot();
+
+      // 空闲早退：没有片段、也没有待处理的经过/复核状态时，时间推进不会产生任何计划。
+      // 直接返回可让「大多数没有片段的视频」完全不付出求值与配置读取成本。
+      if (effectiveEvent.kind == RuleEventKind.time &&
+          _local.isEmpty &&
+          _state.visits.isEmpty &&
+          _state.reviews.isEmpty) {
+        _lastRunAt = DateTime.now().millisecondsSinceEpoch;
+        return;
+      }
+
+      // 每轮只取一次配置：原实现会在每个片段上重复读取，10Hz 下是 O(N) 次 Hive 读取。
+      final config = settings();
+      final input = _snapshot(config);
       final plan = evaluateRules(_state, input, effectiveEvent);
       _state = plan.state;
       _plan = plan;
-      _applyPlayback(plan, input);
+      _applyPlayback(plan, input, config);
       onPlan?.call(plan, _local);
       final seek = plan.seek;
       if (seek != null) {
@@ -269,32 +293,59 @@ class SkipRuntime {
     }
   }
 
-  RuleInput _snapshot() {
-    final config = settings();
+  RuleInput _snapshot(SbSettings config) {
+    // 配置指纹变化（例如设置页改了策略）时才重建规则片段，其余情况复用缓存。
+    final stamp = _stampOf(config);
+    if (stamp != _ruleStamp) {
+      _ruleStamp = stamp;
+      _ruleSegments = <RuleSegment>[
+        for (final segment in _local) _toRuleSegment(segment, config),
+      ];
+    }
     final base = RuleInput(
       timeMs: port.positionMs,
-      // 每轮重建规则片段：设置页改策略后无需重新载入即可生效。
-      segments: _local.map(_toRuleSegment).toList(growable: false),
+      segments: _ruleSegments,
       paused: port.paused,
       waiting: _waiting || port.buffering,
       disabled: !config.enabled,
-      videoFacts: VideoPolicyFacts(
-        hasMusic: _local.any((segment) => segment.category == 'music_offtopic'),
-      ),
+      videoFacts: VideoPolicyFacts(hasMusic: _hasMusic),
       editing: false,
       includeOtherSegments: true,
     );
     return applyRulePreferences(base, config.toRulePreferences());
   }
 
-  RuleSegment _toRuleSegment(LocalSegment segment) => RuleSegment(
-    id: segment.id,
-    start: segment.startMs,
-    end: segment.endMs,
-    action: _actionOf(segment.action),
-    policy: settings().policyOf(segment.category),
-    category: segment.category,
-  );
+  /// 影响规则片段的配置指纹。仅覆盖引擎可见字段，避免无谓重建。
+  int _stampOf(SbSettings c) {
+    var h = c.enabled ? 1 : 2;
+    h = h * 31 + c.minDurationMs;
+    h = h * 31 + (c.enableSpeedUp ? 1 : 0);
+    h = h * 31 + (c.speedUpRate * 1000).round();
+    h = h * 31 + (c.muteSegments ? 1 : 0);
+    h = h * 31 + (c.autoSkipOnMusicVideos ? 1 : 0);
+    h = h * 31 + (c.manualSkipOnFullVideo ? 1 : 0);
+    h = h * 31 + (c.skipOnSeekToSegment ? 1 : 0);
+    h = h * 31 + c.previewLeadMs;
+    h = h * 31 + (c.previewIncludeOtherSegments ? 1 : 0);
+    h = h * 31 + c.skipResumeAction.index;
+    h = h * 31 + c.speedUpResumeAction.index;
+    h = h * 31 + (c.advanceSkipNotice ? 1 : 0);
+    h = h * 31 + c.policy.length;
+    for (final value in c.policy.values) {
+      h = h * 31 + value.index;
+    }
+    return h;
+  }
+
+  RuleSegment _toRuleSegment(LocalSegment segment, SbSettings config) =>
+      RuleSegment(
+        id: segment.id,
+        start: segment.startMs,
+        end: segment.endMs,
+        action: _actionOf(segment.action),
+        policy: config.policyOf(segment.category),
+        category: segment.category,
+      );
 
   static SegmentAction _actionOf(String action) => switch (action) {
     'mute' => SegmentAction.mute,
@@ -304,7 +355,7 @@ class SkipRuntime {
   };
 
   /// 落回播放器：跳转、倍速、静音。
-  void _applyPlayback(RulePlan plan, RuleInput input) {
+  void _applyPlayback(RulePlan plan, RuleInput input, SbSettings config) {
     final running = !input.paused && !input.waiting;
     final current = PlaybackState(
       rate: port.rate,
@@ -316,7 +367,7 @@ class SkipRuntime {
       current,
       plan,
       running: running,
-      configuredRate: settings().speedUpRate,
+      configuredRate: config.speedUpRate,
     );
 
     _speed = next.speed;

@@ -44,6 +44,9 @@ mixin BlockMixin on GetxController {
   BlockConfigMixin get blockConfig;
 
   late final List<SegmentModel> _segmentList = <SegmentModel>[];
+
+  /// uuid → 模型索引，避免卡片投影时对列表做全量线性查找。
+  final Map<String, SegmentModel> _modelIndex = <String, SegmentModel>{};
   late final RxList<Segment> segmentProgressList = <Segment>[].obs;
 
   /// 提示卡片停留时长：到期自动移除，期间用户可点击（撤销/跳过）或左滑关闭。
@@ -71,10 +74,25 @@ mixin BlockMixin on GetxController {
   bool get isFileSource => false;
   late final isBlock = isUgc || !blockConfig.enablePgcSkip;
 
+  SbSettings? _cfgCache;
+  int _cfgCacheAt = 0;
+
   /// 运行时读取的配置。`enabled` 兼顾旧开关，避免升级瞬间功能被关闭。
-  SbSettings get _settings => Pref.sbSettings.copyWith(
-    enabled: Pref.sbSettings.enabled || blockConfig.enablePgcSkip,
-  );
+  ///
+  /// 运行时每 100ms 读取一次；这里做 300ms 记忆化，把「每轮两次 Hive 读取 +
+  /// 两次对象构造」降为约每秒 3 次，同时保证设置页改动在 0.3 秒内生效。
+  SbSettings get _settings {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cached = _cfgCache;
+    if (cached != null && now - _cfgCacheAt < 300) return cached;
+    final base = Pref.sbSettings;
+    final config = base.copyWith(
+      enabled: base.enabled || blockConfig.enablePgcSkip,
+    );
+    _cfgCache = config;
+    _cfgCacheAt = now;
+    return config;
+  }
 
   /// 从本地片段库读取片段。数据只存本机，不向任何服务端拉取或上报。
   Future<void> querySponsorBlock({
@@ -123,6 +141,9 @@ mixin BlockMixin on GetxController {
           (segment) => SegmentModel.fromLocal(segment, config.policyOf(segment.category)),
         ),
       );
+    _modelIndex
+      ..clear()
+      ..addEntries(_segmentList.map((model) => MapEntry(model.uuid, model)));
 
     final duration = timeLength ??
         (_currentSegments.isEmpty ? 0 : _currentSegments.last.endMs);
@@ -181,9 +202,11 @@ mixin BlockMixin on GetxController {
       if (model == null) continue;
       if (!card.show) continue;
 
-      model
-        ..automatic = card.automatic == true
-        ..phase.value = card.phase;
+      model.automatic = card.automatic == true;
+      // Rx 赋值会触发监听者重建，值未变时不写入。
+      if (model.phase.value != card.phase) {
+        model.phase.value = card.phase;
+      }
 
       if (card.phase != CardPhase.preview &&
           card.phase != CardPhase.pending &&
@@ -206,12 +229,7 @@ mixin BlockMixin on GetxController {
     }
   }
 
-  SegmentModel? _modelOf(String id) {
-    for (final model in _segmentList) {
-      if (model.uuid == id) return model;
-    }
-    return null;
-  }
+  SegmentModel? _modelOf(String id) => _modelIndex[id];
 
   void onAddItem(Object item) {
     if (listData.contains(item)) return;
@@ -391,6 +409,7 @@ mixin BlockMixin on GetxController {
     _notifiedCards.clear();
     videoLabel?.value = '';
     _segmentList.clear();
+    _modelIndex.clear();
     segmentProgressList.clear();
   }
 

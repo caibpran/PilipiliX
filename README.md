@@ -8,7 +8,7 @@
 ![platform](https://img.shields.io/badge/platform-Android%20%7C%20Windows%20%7C%20Linux-lightgrey)
 ![flutter](https://img.shields.io/badge/Flutter-3.47.9-02569B)
 
-- 应用名：**PilipiliX** ｜ 版本：**1.0.0** ｜ 包名：`com.pilipilix`
+- 应用名：**PilipiliX** ｜ 版本：**1.0.1** ｜ 包名：`com.pilipilix`
 - 定位：个人自用、可自行构建的第三方客户端分支；**不内置任何片段数据，不上传任何观看数据**
 
 ---
@@ -57,7 +57,7 @@
 
 ### 直接安装
 
-从 Release 下载 `PilipiliX-1.0.0.apk`（Android 8.0+，arm64）。
+从 Release 下载 `PilipiliX-1.0.1.apk`（Android 8.0+，arm64）。
 
 ### 从源码构建
 
@@ -127,7 +127,7 @@ docs/                      # 设计与过程文档
 1. **真机场景未跑满**：12 条验收场景中 6 条（回拖、撤销、暂停/缓冲、倍速/改速、静音、番剧/离线）因自动化时序问题尚未逐条验证，验收单见 `tool/acceptance/`。
 2. **桌面端未验证**：代码保持跨平台可编译，但 Windows/Linux 构建需先恢复「开发人员模式」的符号链接权限。
 3. **iOS 未适配**：不在当前范围。
-4. **versionCode 为 1**：后续发版必须递增，否则无法覆盖升级。
+4. **versionCode 为 2**：后续发版必须继续递增，否则无法覆盖升级。
 5. **换包名不迁移数据**：从上游 PiliPlus 迁移需重新导入片段。
 
 ---

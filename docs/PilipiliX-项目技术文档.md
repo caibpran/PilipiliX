@@ -413,3 +413,45 @@ flutter build apk --debug              # 调试包与 release 同签名（buildT
 | 性能基准脚本 | `PiliPlus/tool/bench/cdn_bench_test.dart`、`download_manager_test.dart` |
 | 规则引擎 | `PiliPlus/lib/services/sponsor_block/rule/` |
 | 下载器 | `PiliPlus/lib/services/download/range_downloader.dart` |
+
+---
+
+## 附：v1.0.1 流畅度优化（2026-12-09）
+
+用户反馈「操作有轻微卡顿但不明显」。未采到真机帧数据（设备断开），因此按代码热路径做**确定性开销消除**，并以计数型用例守住回归。
+
+### 定位到的问题
+
+| # | 位置 | 问题 | 量级 |
+|---|---|---|---|
+| 1 | `block_mixin._settings` | getter 每次调用执行 2 次 `Pref.sbSettings`（Hive 读取 + `fromMap`）再 `copyWith` | 每次 3 次对象构造 |
+| 2 | `SkipRuntime._snapshot` / `_toRuleSegment` | 每轮求值对**每个片段**调用一次配置 getter，`_applyPlayback` 再调一次 | 每 100ms 约 (N+2) 次配置重建；20 段时约 220 次/秒 |
+| 3 | `SkipRuntime._snapshot` | 每轮重建 `RuleSegment` 列表并重解析分类策略；`hasMusic` 每轮 `any()` 扫描 | 每轮 O(N) 分配 |
+| 4 | `block_mixin._modelOf` | 卡片投影时对片段列表线性查找 | 每轮 O(N²) |
+| 5 | `block_mixin._onPlan` | 每轮无条件写 `Rx<CardPhase>`，值未变也可能触发重建 | 每轮触发监听者 |
+| 6 | 无片段视频 | 仍每 100ms 做快照与求值 | 纯浪费 |
+
+### 处置
+
+- 每轮只取一次配置，并下传到片段构建与播放落地（1 次/轮）；
+- 以配置指纹缓存规则片段，指纹不变即复用；
+- `hasMusic` 在载入时算一次；
+- 无片段且无待处理状态时，`time` 事件直接早退（不读配置、不求值）；
+- 片段查找改为 `uuid → SegmentModel` 哈希索引；
+- 阶段值未变化时不写 `Rx`；
+- 配置 getter 做 300ms 记忆化（设置改动 0.3s 内生效）。
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| `flutter analyze`（相关模块） | 0 error / 0 warning（另 1 条为测试文件既有告警） |
+| `flutter test test/sponsor_block` | **141 passed**（新增 2 条：每轮配置读取 ≤1 次；无片段时 0 次） |
+| 构建 | `app-release.apk` 68.2 MB；`versionName=1.0.1`、`versionCode=2`、label `PilipiliX` |
+| 帧数据 | **待补充**：设备未连接，未取 `dumpsys gfxinfo` 前后对比 |
+
+### 升级与数据保留
+
+- 包名 `com.pilipilix` 与签名未变，versionCode 由 1 → 2，支持原地覆盖升级；
+- 应用私有目录不清空，登录 Cookie、本地片段库、设置均保留；
+- `android:allowBackup` 保持 `false`（隐私考虑）：不参与系统云备份，但不影响原地升级。
