@@ -23,7 +23,7 @@
 | Extra behaviors | — | Speed-up instead of skip, mute segments, pause/buffer suppression, resume preference |
 | Data transfer | — | Export / import (SponsorBlock-compatible array, 3 merge strategies) |
 | Download | Single stream | Optional multi-threaded range download (off by default, adaptive probe) |
-| Version | 2.2.x | 1.0.0 (independent fork, upstream update check disabled) |
+| Version | 2.2.x | 1.0.x (independent fork, upstream update check disabled) |
 | Package / signing | `com.example.piliplus` / debug cert | `com.pilipilix` / own release keystore |
 
 ---
